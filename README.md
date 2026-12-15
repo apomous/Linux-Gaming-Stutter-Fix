@@ -178,8 +178,8 @@ cat /proc/$pid/cgroup | grep -q flatpak && echo "⚠️  FLATPAK" || echo "✅ N
 ```
 ### дополнительный скрипт тестер 
 запуск: ``` sudo nice -n 10 bash ~/Загрузки/diag.sh```
-           #!/bin/bash
-```diag.sh: диагностика джиттера в играх (Fedora KDE, amdgpu)
+          ``` #!/bin/bash
+diag.sh: диагностика джиттера в играх (Fedora KDE, amdgpu)
 Запуск:  sudo nice -n 10 bash diag.sh [имя_процесса_игры]   (имя необязательно, ищется само)
 Enter в любой момент = пометка «ГЛЮК СЕЙЧАС» + подробный снимок. Ctrl+C = стоп.
 [ "$EUID" -ne 0 ] && { echo "Запусти через sudo"; exit 1; } export LC_ALL=C GNAME="$1" U=${SUDO_USER:-root}; H=$(getent passwd "$U" | cut -d: -f6) D="$H/diag/$(date +%F_%H%M%S)"; mkdir -p "$D" FAST="$D/fast.log"; HEAVY="$D/heavy.log"; INFO="$D/info.txt" CARD=""; for c in /sys/class/drm/card*/device; do [ -e "$c/gpu_busy_percent" ] && CARD=$c; done DRI=""; for d in /sys/kernel/debug/dri/; do [ -e "$d/amdgpu_pm_info" ] && DRI=$d; done [ -z "$CARD" ] && { echo "Не найден amdgpu (gpu_busy_percent). Проверь: ls /sys/class/drm/card/device/gpu_busy_percent"; exit 1; } TCK=$(getconf CLK_TCK) HOGS="xray sing-box happd plasmashell kwin_wayland Xwayland firefox steamwebhelper" VMK="pswpin pswpout pgmajfault allocstall_normal pgscan_kswapd pgscan_direct compact_stall workingset_refault_file workingset_refault_anon thp_split_page pgmigrate_success" declare -A PT PV
