@@ -1,238 +1,106 @@
-# Linux-Gaming-Stutter-Fix
-Решение проблемы микро-фризов и деградации FPS в играх на Linux (Flatpak Steam + KDE Plasma + Wayland + amdgpu APU)
----
+<div align="center">
 
-## 📌 TL;DR
+# 🎮 Linux Gaming Stutter Fix
 
-Если у вас **через 30-40 минут игры** начинаются микро-фризы, FPS падает, GPU загружается только на 50-60% вместо 90-100%, а frametime квантуется (например, 11 мс и 68 мс) — **корень проблемы в Flatpak-версии Steam**.
+**Games turn into a slideshow ~30–40 minutes after launch, and only restarting the game helps.**
+What it looked like, how I diagnosed it, and what fixed it for me (Fedora KDE + AMD APU).
 
-**Решение:**
-1. Установите **нативный (RPM/DEB) Steam** вместо Flatpak
-2. Удалите переменную `KWIN_DRM_NO_DIRECT_SCANOUT=1` из `/etc/environment`
-3. Перенесите игры в библиотеку нативного Steam
+![Fedora](https://img.shields.io/badge/Fedora-45-51A2DA?logo=fedora&logoColor=white)
+![KDE Plasma](https://img.shields.io/badge/KDE%20Plasma-6.8%20(Wayland)-1D99F3?logo=kde&logoColor=white)
+![AMD](https://img.shields.io/badge/AMD-Ryzen%205%205600H%20%2B%20Vega%207-ED1C24?logo=amd&logoColor=white)
+![Status](https://img.shields.io/badge/status-workaround%20found%20(still%20testing)-yellow)
 
----
+🇷🇺 [Читать на русском](README.ru.md)
 
-## 🔍 Симптомы проблемы
-
-- ✅ Игра идёт плавно первые **20-40 минут**
-- ❌ Затем начинаются **микро-фризы и джиттер**
-- ❌ GPU загружается на **50-60%** вместо 90-100%
-- ❌ Frametime **квантуется**: быстрые кадры (~11 мс) чередуются с долгими (~68 мс)
-- ❌ Проблема **не уходит** после перезагрузки уровня/смены локации
-- ❌ Лечится **только полным перезапуском** игры
-- ❌ Повторяется в **разных играх** (Dark Souls 3, CS2, REPO и др.)
-- ❌ Наблюдается как в **Proton-играх**, так и в **нативных Linux-играх**
+</div>
 
 ---
 
-## 💻 Тестовая среда
+> [!TIP]
+> **TL;DR:** if your Steam games stutter after ~30–40 minutes on Linux and you run **Steam as a Flatpak**, try the **native Steam** package instead. For me this removed the problem completely (155+ minute session, no stutter).
 
-| Компонент | Значение |
-|-----------|----------|
-| **Ноутбук** | Honor MagicBook |
-| **CPU** | AMD Ryzen 5 5600H |
-| **GPU** | AMD Radeon Vega 7 (встроенная) |
-| **RAM** | 16 GB |
-| **OS** | Fedora KDE Plasma |
-| **Display Server** | Wayland |
-| **Проблемный Steam** | Flatpak (`com.valvesoftware.Steam`) |
+## 🔍 Symptoms
 
-> Проблема актуальна для **APU-систем** (встроенная графика AMD) с **512 MB VRAM carveout** в BIOS.
+- Starts **~30–40 minutes after the game process launches** (not after a match or level). In CS2 it was ~30 minutes every time.
+- The FPS counter looks fine, but frame times **alternate between ~11 ms and ~68 ms** (seen with `DXVK_HUD=fps,frametimes,gpuload`).
+- The game's own GPU load drops roughly by half (e.g. 80–95 % → 20–65 %) while the system GPU load stays high.
+- Not temperature (CPU Tctl ≤ ~68 °C, GPU edge ≤ ~62 °C), not clocks (SCLK 1800 MHz), not RAM or swap.
+- The whole desktop may feel choppy while the cursor stays smooth. Restarting `plasmashell` fixes the desktop, **not the game**.
+- Only **restarting the game** fixes it, for the next ~30–40 minutes.
+- Seen in Dark Souls III (Proton Experimental and 11.0), CS2 (native, no Proton), Far Cry 5 and REPO. All launched from the **Flatpak** Steam.
 
----
+## 💻 Test machine
 
-## 🎯 Корневая причина
+| | |
+|---|---|
+| OS | Fedora 45, kernel 7.3.8 |
+| Desktop | KDE Plasma 6.8, Wayland |
+| CPU / GPU | Ryzen 5 5600H, integrated Radeon Vega 7 (512 MB UMA) |
+| Mesa | 26.2.8 |
+| Display | 1080p, 240 Hz external monitor |
 
-### 1. Flatpak-песочница Steam
+## ✅ The fix: native Steam instead of Flatpak Steam
 
-Flatpak-версия Steam работает в изолированной среде (sandbox), что создаёт несколько проблем:
+> [!IMPORTANT]
+> This is what worked for me on one machine. I do not know *why* the Flatpak sandbox causes it. See [Status](#-status).
 
-- **`xdg-desktop-portal`** спамит ошибками `Could not get pidns for pid` — нарушение коммуникации между игрой и хост-системой
-- **Fossilize** (шейдерный кэш) работает нестабильно внутри песочницы
-- **`steamwebhelper`** (CEF-браузер внутри Steam) вызывает утечки ресурсов
-- **Дополнительные слои абстракции** при работе с GPU и файловой системой
-
-### 2. `KWIN_DRM_NO_DIRECT_SCANOUT=1`
-
-Эта переменная окружения **принудительно отключает Direct Scanout** — механизм, при котором полноэкранная игра отдаёт кадры напрямую на дисплей, минуя композитор KWin.
-
-**Без Direct Scanout:**
-- KWin вынужден **копировать каждый кадр** игры через себя
-- Добавляется **задержка** и **лишняя нагрузка** на GPU
-- На APU с ограниченным VRAM это критично
-
-### 3. Истощение GPU-буферов
-
-Через 30-40 минут накапливаются события (компилация шейдеров, порталы, сбор телеметрии), которые в связке с Flatpak-изоляцией приводят к:
-- Блокировке потока презентации (`dxvk-frame`)
-- Разрушению конвейера CPU→GPU
-- Простою GPU в ожидании команд
-
----
-
-## ✅ Решение
-
-### Шаг 1: Удалите Flatpak Steam
-
-```bash
-flatpak uninstall com.valvesoftware.Steam
-```
-
-### Шаг 2: Установите нативный Steam
-
-**Fedora:**
-```bash
-sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
-sudo dnf install steam
-```
-
-**Ubuntu/Debian:**
-```bash
-sudo apt install steam
-```
-
-**Arch:**
-```bash
-sudo pacman -S steam
-```
-
-### Шаг 3: Удалите `KWIN_DRM_NO_DIRECT_SCANOUT`
-
-Проверьте наличие переменной:
-```bash
-grep -rn "KWIN_DRM" /etc/environment ~/.config/plasma-workspace/env /etc/profile.d 2>/dev/null
-```
-
-Удалите её:
-```bash
-sudo sed -i '/KWIN_DRM/d' /etc/environment
-```
-
-**Перезагрузитесь** или выполните полный логаут/логин.
-
-### Шаг 4: Перенесите игры
-
-1. Откройте **нативный Steam**
-2. **Steam → Настройки → Хранилище (Storage)**
-3. Нажмите **"+" (добавить диск)**
-4. Укажите путь к папке с играми (если остались от Flatpak):
+1. Enable RPM Fusion and install Steam:
+   ```bash
+   sudo dnf install \
+     https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
+     https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm
+   sudo dnf install steam
    ```
-   ~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/
+2. Move your games: add the old library folder in **Steam → Settings → Storage**, or copy it:
+   ```bash
+   # example only, adapt paths; never run both Steams on the same library at once
+   rsync -a ~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/ ~/.local/share/Steam/steamapps/
    ```
-5. Steam просканирует папку и подхватит все игры
+3. Back up anything you care about, **then** remove the Flatpak version:
+   ```bash
+   flatpak uninstall --delete-data com.valvesoftware.Steam
+   ```
 
-### Шаг 5: Проверьте результат
+## ❌ What did NOT help
 
-Запустите игру и играйте **более 40 минут**. Джиттер должен исчезнуть.
+| Tried | Result |
+|---|---|
+| Swap off, `vm.swappiness`, zram tuning | no change |
+| GPU power level `high`, `ppfeaturemask`, `gttsize` | no change |
+| `tsc=reliable`, TSC/HPET clocksource | no change (stutter with both) |
+| Tearing allowed, window size / mode changes | no change |
+| Restarting `plasmashell` | fixes the desktop only |
+| gamescope, `gamemoderun`, Proton Experimental → 11.0 | no change |
+| Stopping a CPU-heavy proxy core (xray) | less stutter, **not the cause** |
 
----
+Not tested properly: an older kernel (the one I booted was the same version).
 
-## ❌ Что НЕ помогло (не тратьте время)
+## 🛠️ Diagnostics
 
-Следующие действия были проверены и **не решили проблему**:
-
-| Действие | Результат |
-|----------|-----------|
-| 🔄 Смена версий Proton (Experimental, 11.0, 9.0) | Без изменений |
-| 🖥️ Gamescope (fullscreen, FSR) | Без изменений |
-| 📺 Переключение разрешения (540p → 1080p) | Без изменений |
-| 🔒 Отключение vsync (`dxgi.syncInterval=0`) | Без изменений |
-| 🎨 Отключение оверлея Steam и Fossilize | Без изменений |
-| 🧠 Тюнинг памяти (swappiness, min_free_kbytes, THP=never) | Без изменений |
-| 📉 Откат ядра (7.3.8 → 7.3.4) | Без изменений |
-| 🕐 Проверка TSC/clocksource | Стабильно, не причина |
-| 🌡️ Контроль температур и PPT | В норме (55-65°C) |
-| ⚙️ Lock GPU clocks на 1800 MHz | Без изменений |
-| 📊 cgroup CPU quotas | Не ограничены |
-| 🔊 Перезапуск PipeWire | Без изменений |
-| 🎮 Отключение геймпада/bluetooth | Без изменений |
-
----
-
-## 🔬 Диагностика
-
-Если хотите убедиться, что проблема именно эта, используйте скрипты мониторинга.
-
-### Быстрая проверка в момент лага
+[`diag.sh`](diag.sh) logs system and per-process state every few seconds and takes a detailed snapshot on demand.
 
 ```bash
-#!/bin/bash
-# Сохранить как ~/gpu-check.sh
-
-pid=$(pgrep -x DarkSoulsIII.ex | head -1)  # Замените на ваш процесс
-[ -z "$pid" ] && pid=$(pgrep -x cs2 | head -1)
-
-echo "=== PID: $pid ==="
-echo "--- GPU global ---"
-cat /sys/class/drm/card1/device/gpu_busy_percent
-
-echo "--- Поток презентации ---"
-ft=$(for t in /proc/$pid/task/*; do
-  [ "$(cat $t/comm 2>/dev/null)" = "dxvk-frame" ] && basename $t
-done)
-[ -n "$ft" ] && echo "dxvk-frame tid=$ft state=$(cat /proc/$pid/task/$ft/wchan)"
-
-echo "--- Flatpak или native? ---"
-cat /proc/$pid/cgroup | grep -q flatpak && echo "⚠️  FLATPAK" || echo "✅ NATIVE"
-```
-### дополнительный скрипт тестер 
-запуск: ``` sudo nice -n 10 bash ~/Загрузки/diag.sh```
-# Flatpak-ошибки порталов
-xdg-desktop-portal: Realtime error: Could not get pidns for pid
-
-# Поток dxvk-frame припаркован (не работает)
-dxvk-frame: 40/40 futex_do_wait
-
-# KWin без Direct Scanout
-KWIN environment variables: QList("KWIN_DRM_NO_DIRECT_SCANOUT=1")
+sudo nice -n 10 bash diag.sh        # start right after the game launches
+# press Enter the moment the stutter starts, Ctrl+C to stop
 ```
 
----
+Output goes to `~/diag/<date>/`:
 
-## 📚 Полезные ссылки
+- `fast.log`: game CPU / GPU share, run-queue wait, KWin GPU share, VRAM / GTT, clocks, pressure, top CPU consumers
+- `heavy.log`: per-thread CPU, thread wait states, who uses the GPU, fences, sensors, kernel and journal lines
+- `info.txt`: kernel, versions, swap, game environment (`LD_PRELOAD`, DXVK, Proton variables)
 
-- [Flatpak Steam Wiki](https://github.com/flathub/com.valvesoftware.Steam/wiki)
-- [KDE Wayland Known Issues](https://community.kde.org/Plasma/Wayland_Showstoppers)
-- [AMDGPU Linux Driver](https://docs.kernel.org/gpu/amdgpu/)
-- [DXVK Documentation](https://github.com/doitsujin/dxvk)
+## 📌 Status
 
----
+- [x] Dark Souls III on native Steam: 155+ min, no stutter
+- [ ] CS2 on native Steam: 40+ min
+- [ ] Reproduced on a second machine
+- [ ] Root cause inside the Flatpak sandbox identified
 
-## 🤝 Вклад в проект
+## 🤝 Contributing
 
-Если вы столкнулись с похожей проблемой и нашли дополнительные нюансы:
+Seen the same thing? Open an issue with your distro, desktop, GPU, how you install Steam and (ideally) a `fast.log` from around the moment it starts.
 
-1. **Fork** репозитория
-2. Создайте **Issue** с описанием вашей конфигурации и симптомов
-3. Отправьте **Pull Request** с дополнениями
+## ⚠️ Disclaimer
 
-Особенно интересны отчёты с:
-- 🟢 NVIDIA + Wayland
-- 🟢 Intel iGPU
-- 🟢 X11 вместо Wayland
-- 🟢 Дискретные AMD GPU (не APU)
-
----
-
-## 📄 Лицензия
-
-Этот документ распространяется под лицензией **CC BY 4.0** — используйте, делитесь, дополняйте.
-
----
-
-## 💬 От автора
-
-Проблема была найдена после **многочасовой диагностики** с анализом:
-- `strace` системных вызовов
-- `perf` профайлинга
-- GPU fdinfo и fence tracking
-- vmstat, PSI (Pressure Stall Information)
-- cgroup throttling
-- Clocksource stability
-
-**Главный вывод:** Flatpak — отличная технология для изоляции, но для **игр с длительными сессиями** и **прямым доступом к GPU** она создаёт слишком много накладных расходов. Нативный Steam + правильно настроенный KWin = плавный гейминг на Linux. 🐧🎮
-
----
-
-*Если этот гайд помог вам — поставьте ⭐ звезду репозиторию! Это поможет другим найти решение.*****
+One machine, one user, no warranty. Commands that remove data are marked; read them before running.
