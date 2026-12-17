@@ -72,8 +72,7 @@ What it looked like, how I diagnosed it, and what fixed it for me (Fedora KDE + 
 | Restarting `plasmashell` | fixes the desktop only |
 | gamescope, `gamemoderun`, Proton Experimental → 11.0 | no change |
 | Stopping a CPU-heavy proxy core (xray) | less stutter, **not the cause** |
-
-Not tested properly: an older kernel (the one I booted was the same version).
+| rollback to the old distro kernel | no change |
 
 ## 🛠️ Diagnostics
 
@@ -93,7 +92,7 @@ Output goes to `~/diag/<date>/`:
 ## 📌 Status
 
 - [x] Dark Souls III on native Steam: 155+ min, no stutter
-- [ ] CS2 on native Steam: 40+ min
+- [x] CS2 on native Steam: 40+ min
 - [ ] Reproduced on a second machine
 - [ ] Root cause inside the Flatpak sandbox identified
 
